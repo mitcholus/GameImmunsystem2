@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BIO-DEFENSE: Extended Edition</title>
+    <style>
+        :root {
+            --bg-deep: #050510;
+            --panel: #141420;
+            --highlight: #00d4ff; /* Cyan */
+            --alert: #ff2a6d; /* Neon Red */
+            --success: #05ffa1; /* Neon Green */
+            --text: #e0e6ed;
+            --mono: 'Consolas', 'Monaco', monospace;
+        }
+
+        body {
+            background-color: var(--bg-deep);
+            color: var(--text);
+            font-family: 'Segoe UI', sans-serif;
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* UI CONTAINER */
+        #game-interface {
+            width: 100%;
+            max-width: 1000px;
+            background: var(--panel);
+            border-left: 1px solid #333;
+            border-right: 1px solid #333;
+            box-shadow: 0 0 50px rgba(0,0,0,0.8);
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+        }
+
+        /* HEADER & HUD */
+        header {
+            background: #000;
+            padding: 15px 25px;
+            border-bottom: 2px solid var(--highlight);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-family: var(--mono);
+        }
+
+        .hud-stats {
+            display: flex;
+            gap: 20px;
+            font-size: 0.9rem;
+        }
+
+        .health-bar-container {
+            width: 150px;
+            height: 10px;
+            background: #333;
+            border: 1px solid #555;
+            margin-top: 5px;
+        }
+        .health-fill {
+            height: 100%;
+            background: var(--success);
+            width: 100%;
+            transition: width 0.3s, background 0.3s;
+        }
+
+        /* CONTENT AREAS */
+        main {
+            padding: 25px;
+            flex-grow: 1;
+            position: relative;
+        }
+
+        h1, h2 { color: var(--highlight); text-transform: uppercase; letter-spacing: 1px; }
+        h3 { border-bottom: 1px solid #333; padding-bottom: 5px; margin-top: 30px; }
+        p { line-height: 1.6; color: #b0b0bb; }
+
+        /* BUTTONS */
+        .btn {
+            background: transparent;
+            border: 1px solid var(--highlight);
+            color: var(--highlight);
+            padding: 12px 20px;
+            font-family: var(--mono);
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+            margin: 5px;
+        }
+        .btn:hover { background: var(--highlight); color: #000; box-shadow: 0 0 15px var(--highlight); }
+        .btn-db { border-color: #ffd700; color: #ffd700; } /* Database Button Gold */
+        .btn-db:hover { background: #ffd700; color: #000; box-shadow: 0 0 15px #ffd700; }
+
+        /* SCREENS */
+        .screen { display: none; animation: fadeIn 0.5s; }
+        .active { display: block; }
+
+        /* DATABASE OVERLAY */
+        #database-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95);
+            z-index: 100;
+            display: none;
+            padding: 40px;
+            box-sizing: border-box;
+            overflow-y: auto;
+        }
+        .db-content {
+            max-width: 800px;
+            margin: 0 auto;
+            border: 1px solid #ffd700;
+            padding: 30px;
+            background: #111;
+            box-shadow: 0 0 30px rgba(255, 215, 0, 0.2);
+        }
+        .db-entry { display: none; }
+        .close-db { position: absolute; top: 20px; right: 30px; font-size: 2rem; color: #fff; cursor: pointer; }
+
+        /* INTERACTIVE ELEMENTS */
+        .grid-options { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 20px; }
+        .card-option { 
+            background: #222; padding: 15px; border: 1px solid #444; cursor: pointer; transition: 0.2s; 
+        }
+        .card-option:hover { border-color: var(--highlight); background: #2a2a35; }
+        
+        .feedback {
+            margin-top: 20px; padding: 15px; border-left: 4px solid #fff; background: rgba(255,255,255,0.05); display: none;
+        }
+        .feedback.err { border-color: var(--alert); color: var(--alert); }
+        .feedback.ok { border-color: var(--success); color: var(--success); }
+
+        /* FEVER SLIDER */
+        input[type=range] { width: 100%; margin: 20px 0; }
+        
+        /* PHAGOCYTOSIS CANVAS */
+        #phago-canvas { background: #000; border: 2px solid #333; margin: 0 auto; display: block; max-width: 100%; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: 0; } }
+        @keyframes flashRed { 0% {background: var(--panel);} 50% {background: #300;} 100% {background: var(--panel);} }
+    </style>
+</head>
+<body>
+
+<div id="game-interface">
+    <header>
+        <div>🛡️ BIO-DEFENSE <span style="font-size:0.7em; color:#777;">EDU-EDITION</span></div>
+        <div class="hud-stats">
+            <div>
+                PATIENT STABILITÄT
+                <div class="health-bar-container">
+                    <div class="health-fill" id="hp-bar"></div>
+                </div>
+            </div>
+            <div style="text-align:right;">
+                LEVEL <span id="lvl-disp">0</span>/5
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <!-- DATABASE MODAL -->
+        <div id="database-overlay">
+            <div class="close-db" onclick="game.closeDb()">×</div>
+            <div class="db-content">
+                <h2 style="color:#ffd700;">📂 BIO-DATENBANK</h2>
+                <p>Zugriff auf medizinisches Wissen genehmigt.</p>
+                <hr style="border-color:#333">
+                <div id="db-text-area">
+                    <!-- Dynamic Content -->
+                </div>
+                <button class="btn btn-db" onclick="game.closeDb()" style="width:100%; margin-top:20px;">SCHLIESSEN & ZURÜCK ZUR MISSION</button>
+            </div>
+        </div>
+
+        <!-- START SCREEN -->
+        <div id="screen-start" class="screen active">
+            <h1>Einsatzleitung</h1>
+            <p>Willkommen, Rekrut. Wir haben einen medizinischen Notfall. Ein unbekannter Erreger greift Patient X an.</p>
+            <p><strong>Ihre Aufgabe:</strong> Sie übernehmen die Steuerung des <em>Angeborenen Immunsystems</em>.</p>
+            <p style="color: var(--alert);">⚠️ ACHTUNG:</p>
+            <p>Dies ist kein einfaches Spiel. Sie müssen die <strong>DATENBANK (Gelber Knopf)</strong> konsultieren, um die biologischen Mechanismen zu verstehen. Raten führt zum Tod des Patienten.</p>
+            <button class="btn" onclick="game.startLevel(1)">>> MISSION STARTEN</button>
+        </div>
+
+        <!-- LEVEL 1: BARRIERE -->
+        <div id="screen-l1" class="screen">
+            <h2>Lvl 1: Die Äußere Barriere</h2>
+            <p>Der Erreger versucht einzudringen. Wir müssen sicherstellen, dass unsere chemischen und mechanischen Schutzwälle aktiv sind.</p>
+            <p><em>Analysieren Sie die Organe und weisen Sie den korrekten Schutzfaktor zu. Lesen Sie die Akte!</em></p>
+            
+            <button class="btn btn-db" onclick="game.openDb('barriers')">📂 AKTE: BARRIEREN LESEN</button>
+            
+            <div style="margin-top:20px;">
+                <p><strong>Sektor 1: Magen.</strong> Welcher Faktor tötet hier Bakterien ab?</p>
+                <div class="grid-options">
+                    <div class="card-option" onclick="game.checkL1('flimmer')">Flimmerhärchen</div>
+                    <div class="card-option" onclick="game.checkL1('hcl')">Salzsäure (pH < 2)</div>
+                    <div class="card-option" onclick="game.checkL1('lyso')">Hornschicht</div>
+                    <div class="card-option" onclick="game.checkL1('base')">Basisches Milieu</div>
+                </div>
+            </div>
+            <div id="fb-l1" class="feedback"></div>
+        </div>
+
+        <!-- LEVEL 2: INFEKTIONSWEGE -->
+        <div id="screen-l2" class="screen">
+            <h2>Lvl 2: Der Eindringling</h2>
+            <p>Trotz Barrieren ist der Erreger eingedrungen. Um ihn zu bekämpfen, müssen wir wissen, WIE er hereinkam.</p>
+            <p>Lesen Sie das Patientenprotokoll genau durch und vergleichen Sie es mit den Definitionen.</p>
+
+            <button class="btn btn-db" onclick="game.openDb('infection')">📂 AKTE: INFEKTIONSWEGE LESEN</button>
+
+            <div style="background:#222; padding:15px; border-left:3px solid var(--highlight); margin:15px 0;">
+                <strong>Patienten-Logbuch:</strong><br>
+                "Patient klagt über juckende rote Quaddel am Unterschenkel nach Waldspaziergang. Stelle wird größer. Keinerlei Husten oder Schnupfen."
+            </div>
+
+            <p>Wählen Sie die korrekte Fachbezeichnung für diesen Infektionsweg:</p>
+            <div class="grid-options">
+                <div class="card-option" onclick="game.checkL2('troepfchen')">Tröpfcheninfektion (Aerogen)</div>
+                <div class="card-option" onclick="game.checkL2('vektor')">Vektorübertragung (Biologischer Überträger)</div>
+                <div class="card-option" onclick="game.checkL2('schmier')">Schmierinfektion (Kontakt)</div>
+                <div class="card-option" onclick="game.checkL2('alimentaer')">Alimentäre Infektion (Nahrung)</div>
+            </div>
+            <div id="fb-l2" class="feedback"></div>
+        </div>
+
+        <!-- LEVEL 3: ENTZÜNDUNG (CHEMIE) -->
+        <div id="screen-l3" class="screen">
+            <h2>Lvl 3: Der Alarm (Entzündung)</h2>
+            <p>Der Erreger ist im Gewebe! Wir müssen Verstärkung rufen. Dazu müssen Sie die richtigen Botenstoffe freisetzen.</p>
+            <p>Die <strong>Entzündungsreaktion</strong> folgt einem strikten chemischen Ablauf. Fehler führen zu septischem Schock.</p>
+
+            <button class="btn btn-db" onclick="game.openDb('inflammation')">📂 AKTE: ENTZÜNDUNGSREAKTION</button>
+
+            <div style="margin-top:20px;">
+                <p><strong>Schritt 1:</strong> Verletzte Zellen (Mastzellen) müssen was ausschütten, um Gefäße zu weiten?</p>
+                <div id="chem-buttons">
+                    <button class="btn" onclick="game.checkL3(1, 'insulin')">Insulin</button>
+                    <button class="btn" onclick="game.checkL3(1, 'histamin')">Histamin</button>
+                    <button class="btn" onclick="game.checkL3(1, 'adrenalin')">Adrenalin</button>
+                </div>
+            </div>
+            
+            <div id="l3-step2" style="display:none; margin-top:20px; border-top:1px solid #333; padding-top:10px;">
+                <p><strong>Schritt 2:</strong> Das Histamin wirkt. Was passiert nun PHYSIOLOGISCH mit den Kapillaren?</p>
+                <button class="btn" onclick="game.checkL3(2, 'eng')">Vasokonstriktion (Zusammenziehen)</button>
+                <button class="btn" onclick="game.checkL3(2, 'weit')">Vasodilatation & Permeabilität (Weiten & Durchlässig)</button>
+            </div>
+
+            <div id="fb-l3" class="feedback"></div>
+        </div>
+
+        <!-- LEVEL 4: PHAGOZYTOSE (GAME) -->
+        <div id="screen-l4" class="screen">
+            <h2>Lvl 4: Die Fresszellen (Phagozytose)</h2>
+            <p>Die Gefäße sind durchlässig. Makrophagen (Fresszellen) wandern ein.</p>
+            <p><strong>Simulation:</strong> Steuern Sie den Makrophagen. Sie müssen Bakterien umschließen. Aber Achtung: Zu viel bakterielle Toxine töten den Makrophagen.</p>
+            <p><em>Info: Makrophagen erkennen Oberflächenstrukturen unspezifisch und verdauen den Erreger (Phagosom + Lysosom).</em></p>
+            
+            <div style="text-align:center;">
+                <canvas id="phago-canvas" width="600" height="350"></canvas>
+                <p>Steuerung: Maus/Touch | <span style="color:var(--success)">Grün = Bakterien</span> | <span style="color:var(--alert)">Rot = Toxin (Ausweichen!)</span></p>
+                <button class="btn" id="btn-start-phago" onclick="phagoGame.start()">>> SIMULATION STARTEN</button>
+            </div>
+            <div id="fb-l4" class="feedback"></div>
+        </div>
+
+        <!-- LEVEL 5: FIEBER (SYSTEMISCH) -->
+        <div id="screen-l5" class="screen">
+            <h2>Lvl 5: Systemische Abwehr (Fieber)</h2>
+            <p>Die lokale Entzündung reicht nicht. Der Körper muss die Temperatur erhöhen, um das Bakterienwachstum zu bremsen.</p>
+            <button class="btn btn-db" onclick="game.openDb('fever')">📂 AKTE: PYROGENE & FIEBER</button>
+
+            <div style="background:#111; padding:20px; margin-top:20px; border:1px solid #444; text-align:center;">
+                <h3>HYPOTHALAMUS THERMOSTAT</h3>
+                <p>Aktuelle Temp: <span id="temp-display" style="font-size:1.5em; color:white;">37.0</span> °C</p>
+                <p>Zustand Erreger: <span id="bact-status">Vermehrung optimal</span></p>
+                <p>Zustand Patient: <span id="patient-status">Normal</span></p>
+                
+                <input type="range" id="temp-slider" min="36" max="43" step="0.1" value="37" oninput="game.updateTemp(this.value)">
+                
+                <button class="btn" onclick="game.confirmTemp()">TEMPERATUR FESTLEGEN</button>
+            </div>
+            <div id="fb-l5" class="feedback"></div>
+        </div>
+
+        <!-- END SCREEN -->
+        <div id="screen-end" class="screen">
+            <h1>Mission Erfolgreich</h1>
+            <p>Patient X ist stabil. Das angeborene Immunsystem hat die Gefahr eingedämmt.</p>
+            <p><strong>Zusammenfassung Ihrer Leistung:</strong></p>
+            <ul id="final-stats" style="list-style:none; padding:0; color:#fff;">
+                <!-- Stats -->
+            </ul>
+            
+            <div style="margin-top:30px; border-top:1px solid #555; padding-top:20px;">
+                <h3>Downloads für den Unterricht</h3>
+                <p>Laden Sie das detaillierte Protokoll herunter. Es enthält alle Informationen aus der Datenbank.</p>
+                <button class="btn" onclick="game.downloadLog()">💾 LERNPROTOKOLL (.txt)</button>
+            </div>
+        </div>
+
+        <!-- GAME OVER -->
+        <div id="screen-fail" class="screen">
+            <h1 style="color:var(--alert)">KRITISCHER FEHLER</h1>
+            <p>Der Zustand des Patienten ist kritisch. Sie haben zu viele Fehler gemacht und die falschen Abwehrmechanismen aktiviert.</p>
+            <p>In der Medizin können wir nicht raten. Bitte lesen Sie die Datenbank-Einträge sorgfältig.</p>
+            <button class="btn" onclick="location.reload()">>> NEUSTART (Level 1)</button>
+        </div>
+
+    </main>
+</div>
+
+<script>
+/* 
+    DATABASE CONTENT 
+    Hier stehen die Erklärtexte, die die Schüler lesen MÜSSEN.
+*/
+const dbContent = {
+    barriers: `
+        <h3>DIE ERSTE VERTEIDIGUNGSLINIE (BARRIEREN)</h3>
+        <p>Bevor das Immunsystem Zellen aktiviert, gibt es passive Barrieren:</p>
+        <ul>
+            <li><strong>Mechanisch:</strong> Die Haut (Hornschicht) ist undurchdringlich. In der Luftröhre befördern Flimmerhärchen (Zilien) Schleim und Staub nach draußen.</li>
+            <li><strong>Chemisch:</strong> 
+                <br>- <strong>Magen:</strong> Die Salzsäure (HCl) sorgt für einen pH-Wert von 1-2. Das denaturiert Proteine von Bakterien.
+                <br>- <strong>Augen/Mund:</strong> Tränen und Speichel enthalten <em>Lysozym</em>, ein Enzym, das Bakterienzellwände zerstört.
+                <br>- <strong>Haut:</strong> Der Säureschutzmantel (durch Schweiß/Talg) hemmt Pilzwachstum.
+            </li>
+            <li><strong>Biologisch:</strong> Unsere natürliche Darmflora konkurriert mit Erregern um Platz und Nahrung.</li>
+        </ul>
+    `,
+    infection: `
+        <h3>INFEKTIONSWEGE</h3>
+        <p>Wie dringt der Erreger ein?</p>
+        <ul>
+            <li><strong>Tröpfcheninfektion (Aerogen):</strong> Erreger reisen in Aerosolen (Husten/Niesen) durch die Luft auf Schleimhäute.</li>
+            <li><strong>Schmierinfektion (Kontakt):</strong> Übertragung durch Berührung kontaminierter Flächen oder Fäkal-Oral.</li>
+            <li><strong>Vektorübertragung:</strong> Ein "Vektor" ist ein Überträger (z.B. Zecke, Mücke), der die Hautbarriere durchsticht und Erreger direkt ins Blut/Gewebe bringt.</li>
+            <li><strong>Parenteral:</strong> Umgehung des Darms, z.B. durch Verletzung der Haut (Wunde, Spritze).</li>
+        </ul>
+    `,
+    inflammation: `
+        <h3>DIE ENTZÜNDUNGSREAKTION</h3>
+        <p>Wenn Gewebe verletzt wird, läuft eine Kaskade ab:</p>
+        <ol>
+            <li>Verletzte Zellen und Mastzellen schütten Signalstoffe aus, vor allem <strong>HISTAMIN</strong>.</li>
+            <li>Histamin bewirkt eine <strong>Vasodilatation</strong> (Erweiterung der Blutgefäße). Dadurch fließt mehr Blut (Rötung, Wärme).</li>
+            <li>Die Gefäßwände werden <strong>durchlässiger (permeabel)</strong>. Flüssigkeit tritt aus (Schwellung/Ödem).</li>
+            <li>Durch die Lücken können <strong>Leukozyten (Fresszellen)</strong> aus dem Blut ins Gewebe wandern.</li>
+        </ol>
+    `,
+    fever: `
+        <h3>SYSTEMISCHE REAKTION: FIEBER</h3>
+        <p>Wenn die lokale Entzündung nicht reicht, werden <strong>Pyrogene</strong> (fiebererzeugende Stoffe) freigesetzt.</p>
+        <p>Diese wirken auf den Hypothalamus im Gehirn und verstellen den "Soll-Wert" der Körpertemperatur nach oben.</p>
+        <ul>
+            <li><strong>38°C - 39°C:</strong> Ideal. Stoffwechsel der Abwehrzellen ist beschleunigt. Vermehrung vieler Bakterien und Viren wird gehemmt.</li>
+            <li><strong>Über 41°C:</strong> Gefährlich. Körpereigene Proteine und Enzyme beginnen zu denaturieren (gerinnen). Lebensgefahr!</li>
+            <li><strong>Unter 37°C:</strong> Bakterien vermehren sich schnell.</li>
+        </ul>
+    `
+};
+
+/* GAME LOGIC */
+const game = {
+    hp: 100,
+    level: 0,
+    logEntries: [], // Sammelt Wissen für den Download
+    
+    startLevel: function(lvl) {
+        this.level = lvl;
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById('screen-l'+lvl).classList.add('active');
+        document.getElementById('lvl-disp').innerText = lvl;
+        
+        // Reset Feedback panels
+        document.querySelectorAll('.feedback').forEach(f => f.style.display='none');
+    },
+
+    openDb: function(topic) {
+        document.getElementById('db-text-area').innerHTML = dbContent[topic];
+        document.getElementById('database-overlay').style.display = 'block';
+    },
+
+    closeDb: function() {
+        document.getElementById('database-overlay').style.display = 'none';
+    },
+
+    damage: function(amount, msg) {
+        this.hp -= amount;
+        if(this.hp < 0) this.hp = 0;
+        
+        let bar = document.getElementById('hp-bar');
+        bar.style.width = this.hp + "%";
+        
+        // Visual Hit Effect
+        document.getElementById('game-interface').style.animation = "flashRed 0.2s";
+        setTimeout(() => document.getElementById('game-interface').style.animation = "", 200);
+
+        if(this.hp === 0) {
+            this.gameOver();
+        } else {
+            bar.style.background = this.hp < 30 ? "var(--alert)" : "var(--success)";
+        }
+        return false;
+    },
+
+    gameOver: function() {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById('screen-fail').classList.add('active');
+    },
+
+    /* LEVEL 1 LOGIC */
+    checkL1: function(choice) {
+        const fb = document.getElementById('fb-l1');
+        fb.style.display = 'block';
+
+        if(choice === 'hcl') {
+            fb.className = 'feedback ok';
+            fb.innerHTML = "<strong>KORREKT.</strong> Die Salzsäure im Magen ist eine extrem effektive chemische Barriere. Weiter!";
+            this.logEntries.push("Magen: Chemische Barriere durch Salzsäure (HCl).");
+            setTimeout(() => this.startLevel(2), 2000);
+        } else {
+            fb.className = 'feedback err';
+            fb.innerHTML = "<strong>FEHLER.</strong> Patientenzustand verschlechtert. Lesen Sie die Akte über den Magen noch einmal! (Tipp: pH-Wert)";
+            this.damage(20);
+        }
+    },
+
+    /* LEVEL 2 LOGIC */
+    checkL2: function(choice) {
+        const fb = document.getElementById('fb-l2');
+        fb.style.display = 'block';
+        
+        if(choice === 'vektor') {
+            fb.className = 'feedback ok';
+            fb.innerHTML = "<strong>ANALYSE KORREKT.</strong> Der Waldspaziergang und die lokale Reaktion deuten auf einen Zeckenstich (Vektor) hin.";
+            this.logEntries.push("Infektion: Vektorübertragung (Zecke) umgeht Hautbarriere.");
+            setTimeout(() => this.startLevel(3), 2500);
+        } else {
+            fb.className = 'feedback err';
+            fb.innerHTML = "<strong>FEHLDIAGNOSE.</strong> Tröpfchen wären Husten. Nahrung wäre Übelkeit. Hier wurde die Haut durchstochen. Prüfen Sie die Datenbank 'Vektor'.";
+            this.damage(25);
+        }
+    },
+
+    /* LEVEL 3 LOGIC */
+    l3state: 0,
+    checkL3: function(step, choice) {
+        const fb = document.getElementById('fb-l3');
+        fb.style.display = 'block';
+
+        if(step === 1) {
+            if(choice === 'histamin') {
+                document.getElementById('chem-buttons').innerHTML = "<button class='btn' disabled style='border-color:var(--success); color:var(--success)'>✔ HISTAMIN FREIGESETZT</button>";
+                document.getElementById('l3-step2').style.display = 'block';
+                fb.style.display = 'none';
+                this.logEntries.push("Entzündung Schritt 1: Mastzellen schütten Histamin aus.");
+            } else {
+                fb.className = 'feedback err';
+                fb.innerHTML = "FALSCHER BOTENSTOFF. Insulin ist für Zucker, Adrenalin für Stress. Wir brauchen Entzündung!";
+                this.damage(15);
+            }
+        }
+        if(step === 2) {
+            if(choice === 'weit') {
+                fb.className = 'feedback ok';
+                fb.innerHTML = "<strong>REAKTION ERFOLGREICH.</strong> Gefäße weit (rot/warm) und durchlässig (Schwellung). Die Fresszellen können passieren.";
+                this.logEntries.push("Entzündung Schritt 2: Vasodilatation (Weitung) und erhöhte Permeabilität (Durchlässigkeit) der Kapillaren.");
+                setTimeout(() => this.startLevel(4), 3000);
+            } else {
+                fb.className = 'feedback err';
+                fb.innerHTML = "KRITISCHER FEHLER. Wenn sich Gefäße zusammenziehen, kommen keine Abwehrzellen hin! Histamin weitet sie.";
+                this.damage(20);
+            }
+        }
+    },
+
+    /* LEVEL 5 LOGIC (Fever) */
+    currentTemp: 37,
+    updateTemp: function(val) {
+        this.currentTemp = parseFloat(val);
+        document.getElementById('temp-display').innerText = this.currentTemp.toFixed(1);
+        
+        const bStat = document.getElementById('bact-status');
+        const pStat = document.getElementById('patient-status');
+        
+        if(this.currentTemp < 38) {
+            bStat.innerText = "Vermehrung schnell"; bStat.style.color = "var(--alert)";
+            pStat.innerText = "Normal"; pStat.style.color = "white";
+        } else if(this.currentTemp >= 38 && this.currentTemp <= 39.5) {
+            bStat.innerText = "Gehemmt"; bStat.style.color = "var(--success)";
+            pStat.innerText = "Fieber (Stabil)"; pStat.style.color = "#ffd700";
+        } else if(this.currentTemp > 41) {
+            bStat.innerText = "Tot";
+            pStat.innerText = "KOLLAPS (Denaturierung)"; pStat.style.color = "var(--alert)";
+        } else {
+            bStat.innerText = "Gehemmt";
+            pStat.innerText = "Hohes Fieber"; pStat.style.color = "orange";
+        }
+    },
+    
+    confirmTemp: function() {
+        const fb = document.getElementById('fb-l5');
+        fb.style.display = 'block';
+        
+        if(this.currentTemp >= 38.0 && this.currentTemp <= 39.5) {
+            fb.className = 'feedback ok';
+            fb.innerHTML = "TEMPERATUR OPTIMAL. Bakterien gehemmt, Enzyme arbeiten schneller. Patient stabil.";
+            this.logEntries.push(`Fieber: Erhöhung auf ${this.currentTemp}°C hemmt Erreger und beschleunigt Immunabwehr.`);
+            document.getElementById('screen-end').classList.add('active'); // End screen logic inside HTML button usually, but here direct jump
+            setTimeout(() => this.finishGame(), 2000);
+        } else if(this.currentTemp > 41) {
+            fb.className = 'feedback err';
+            fb.innerHTML = "WARNUNG: Proteine denaturieren! Patient erleidet Hitzeschaden.";
+            this.damage(40);
+        } else {
+            fb.className = 'feedback err';
+            fb.innerHTML = "ZU KALT. Die Bakterien vermehren sich weiter.";
+            this.damage(20);
+        }
+    },
+
+    finishGame: function() {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById('screen-end').classList.add('active');
+        
+        // Show Stats
+        const list = document.getElementById('final-stats');
+        list.innerHTML = `
+            <li>Restliche Patienten-Stabilität: ${this.hp}%</li>
+            <li>Gespielte Level: 5/5</li>
+            <li>Status: Abwehr erfolgreich</li>
+        `;
+    },
+
+    downloadLog: function() {
+        let text = "BIO-DEFENSE AUSBILDUNGSPROTOKOLL\n";
+        text += "Thema: Das Angeborene Immunsystem\n";
+        text += "-----------------------------------\n\n";
+        text += "WICHTIGE LERNINHALTE:\n\n";
+        
+        // Add content from DB explicitly to make it a study sheet
+        text += "1. BARRIEREN\n";
+        text += "- Mechanisch: Haut, Flimmerhärchen.\n";
+        text += "- Chemisch: Magensäure (pH), Lysozym (Tränen/Speichel).\n\n";
+        
+        text += "2. ENTZÜNDUNGSREAKTION\n";
+        text += "- Auslöser: Gewebeverletzung.\n";
+        text += "- Signal: Histamin (von Mastzellen).\n";
+        text += "- Effekt: Vasodilatation (Rötung/Wärme) & Permeabilität (Schwellung).\n";
+        text += "- Ziel: Leukozyten wandern zum Ort des Geschehens.\n\n";
+        
+        text += "3. ZELLULÄRE ABWEHR\n";
+        text += "- Phagozytose: Fresszellen (Makrophagen) umschließen und verdauen Erreger.\n";
+        text += "- Unspezifisch: Erkennt alles, was 'fremd' aussieht.\n\n";
+        
+        text += "4. SYSTEMISCHE REAKTION\n";
+        text += "- Fieber durch Pyrogene.\n";
+        text += "- Ziel: Optimum für Bakterien zerstören, Optimum für Immunzellen schaffen.\n";
+        text += "- Gefahr: Ab 41-42°C Denaturierung körpereigener Eiweiße.\n\n";
+        
+        text += "-----------------------------------\n";
+        text += "Gespielt am: " + new Date().toLocaleDateString();
+
+        const blob = new Blob([text], { type: 'text/plain' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'Biologie_Protokoll_Immunabwehr.txt';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    }
+};
+
+/* PHAGOCYTOSIS MINIGAME ENGINE */
+const phagoGame = {
+    canvas: null,
+    ctx: null,
+    active: false,
+    player: { x: 300, y: 175, r: 25 },
+    entities: [],
+    score: 0,
+    needed: 15,
+    
+    start: function() {
+        this.canvas = document.getElementById('phago-canvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.active = true;
+        this.entities = [];
+        this.score = 0;
+        document.getElementById('btn-start-phago').style.display = 'none';
+
+        // Mouse Move
+        this.canvas.addEventListener('mousemove', e => {
+            const rect = this.canvas.getBoundingClientRect();
+            this.player.x = e.clientX - rect.left;
+            this.player.y = e.clientY - rect.top;
+        });
+
+        // Spawn Enemies loop
+        this.spawnInterval = setInterval(() => this.spawn(), 800);
+        this.loop();
+    },
+
+    spawn: function() {
+        if(!this.active) return;
+        const type = Math.random() > 0.3 ? 'bacteria' : 'toxin';
+        this.entities.push({
+            type: type,
+            x: Math.random() * 600,
+            y: Math.random() * 350,
+            r: type === 'bacteria' ? 6 : 4,
+            color: type === 'bacteria' ? '#05ffa1' : '#ff2a6d',
+            vx: (Math.random()-0.5)*3,
+            vy: (Math.random()-0.5)*3
+        });
+    },
+
+    loop: function() {
+        if(!this.active) return;
+        
+        // BG
+        this.ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        this.ctx.fillRect(0,0,600,350);
+
+        // Player
+        this.ctx.beginPath();
+        this.ctx.arc(this.player.x, this.player.y, this.player.player ? 30 : 25, 0, Math.PI*2);
+        this.ctx.fillStyle = '#00d4ff'; // Blue Macrophage
+        this.ctx.fill();
+        this.ctx.strokeStyle = 'white';
+        this.ctx.lineWidth = 2;
+        this.ctx.stroke();
+
+        // Entities
+        for(let i=this.entities.length-1; i>=0; i--) {
+            let e = this.entities[i];
+            e.x += e.vx; e.y += e.vy;
+            
+            // Bounce
+            if(e.x < 0 || e.x > 600) e.vx *= -1;
+            if(e.y < 0 || e.y > 350) e.vy *= -1;
+
+            this.ctx.beginPath();
+            this.ctx.arc(e.x, e.y, e.r, 0, Math.PI*2);
+            this.ctx.fillStyle = e.color;
+            this.ctx.fill();
+
+            // Collision
+            let dist = Math.sqrt((e.x-this.player.x)**2 + (e.y-this.player.y)**2);
+            if(dist < this.player.r + e.r) {
+                if(e.type === 'bacteria') {
+                    this.score++;
+                    this.entities.splice(i, 1);
+                } else {
+                    game.damage(10, "TOXIN!");
+                    this.entities.splice(i, 1);
+                }
+            }
+        }
+
+        // HUD
+        this.ctx.fillStyle = "white";
+        this.ctx.font = "20px Consolas";
+        this.ctx.fillText("Gefressen: " + this.score + "/" + this.needed, 10, 30);
+
+        if(this.score >= this.needed) {
+            this.active = false;
+            clearInterval(this.spawnInterval);
+            const fb = document.getElementById('fb-l4');
+            fb.style.display = 'block';
+            fb.className = 'feedback ok';
+            fb.innerHTML = "PHAGOZYTOSE ERFOLGREICH. Erregerlast gesenkt.";
+            game.logEntries.push("Phagozytose: Erfolgreiche Elimination durch Makrophagen.");
+            setTimeout(() => game.startLevel(5), 2000);
+        } else if(game.hp <= 0) {
+            this.active = false;
+            clearInterval(this.spawnInterval);
+        } else {
+            requestAnimationFrame(() => this.loop());
+        }
+    }
+};
+</script>
+</body>
+</html>
